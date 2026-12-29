@@ -1,13 +1,14 @@
-# 5台すべてを制御する設定。# から行末までは説明であり、設定値には含まれません。
+# 本番構成を想定し、5台すべてを制御する既定の設定。
+# # から行末までは説明であり、設定値には含まれません。
 # launch/epos2_driver.launch.py の DEFAULT_CONFIG_FILE で使用する設定を選びます。
 # YAMLのインデントにはスペースを使用し、タブは使わないでください。
 # 値を変更した場合は、このファイルを再読み込みできるようビルド・ノード再起動を行ってください。
 #
-# 注意: 以下の速度・加減速度は設定例です。機構、モータ、EPOS2の設定に
-# 合うことを確認し、安全な状態で低速から試してください。非常停止機能はありません。
+# 注意: エンコーダ分解能など未確認の値は仮値です。本番運用前に全設定と
+# 実機の適合を確認し、安全な状態で低速から試してください。非常停止機能はありません。
 
 # パラメータの適用先となるROS 2ノード名。この名前は変更しないでください。
-epos_driver_node:
+epos2_driver_node:
   # ROS 2のパラメータファイルでは、各値をこのキーの下に記述します。
   ros__parameters:
     # PCからノード4へ接続するためのEPOS Command Libraryの設定。
@@ -30,73 +31,76 @@ epos_driver_node:
     # node_id: EPOS2に設定したID（1〜127）。重複不可。
     # namespace: ROS 2のトピック・サービスの接頭辞。/で始め、重複させません。
     # mode: velocity（速度制御）または position（位置制御）。起動時に読み込みます。
-    # gear_ratio: モータ軸回転数 ÷ 出力軸回転数（26:1なら26.0）。正の小数で指定します。
+    # gear_ratio: モータ軸回転数 ÷ 出力軸回転数（6:1なら6.0）。正の小数で指定します。
     # encoder_pulses_per_revolution: モータ軸1回転のエンコーダパルス数（4逓倍前の正の整数）。
     # 500は仮値です。各実機のエンコーダ仕様を確認して修正してください。
     # これはROS側の角度換算にのみ使用し、EPOS2本体の設定は変更しません。
     # velocity / position: 各モード用の値。選択しないモードの設定も必要です。
     # acceleration / deceleration: 加速度・減速度。想定単位は rpm/s。
     # max_velocity: 各モードの速度上限。想定単位は rpm。
+    # 車輪の7608 rpmは317 rpm/V × 24 Vによる無負荷速度の推定値です。
+    # 定格上限や安全な運転速度を保証する値ではありません。
+    # フィンガーは1070 rpm/V × 24 Vの推定値ではなくギアヘッドの入力上限8000 rpmを使用します。
     # position.profile_velocity: 位置移動時の速度。position.max_velocity 以下にします。
     # いずれも正の整数です。実際の単位はEPOS2の速度単位設定を確認してください。
     # 速度指令は <namespace>/cmd_vel_rpm、位置指令は
     # <namespace>/cmd_position_counts に送ります。モータの有効・無効は
     # <namespace>/enable サービスで行います。
     motors:
-      # 左車輪（CAN接続）
+      # 右車輪（CAN接続）
       node_1:
         node_id: 1
-        namespace: /epos2/left_wheel
-        mode: velocity
-        gear_ratio: 26.0
-        encoder_pulses_per_revolution: 500
-        velocity:
-          acceleration: 10000
-          deceleration: 10000
-          max_velocity: 8000
-        position:
-          acceleration: 10000
-          deceleration: 10000
-          profile_velocity: 6000
-          max_velocity: 8000
-      # 右車輪（CAN接続）
-      node_2:
-        node_id: 2
         namespace: /epos2/right_wheel
         mode: velocity
-        gear_ratio: 26.0
+        gear_ratio: 6.0
         encoder_pulses_per_revolution: 500
         velocity:
           acceleration: 10000
           deceleration: 10000
-          max_velocity: 8000
+          max_velocity: 7608
         position:
           acceleration: 10000
           deceleration: 10000
           profile_velocity: 6000
-          max_velocity: 8000
+          max_velocity: 7608
       # 後方車輪（CAN接続）
-      node_3:
-        node_id: 3
+      node_2:
+        node_id: 2
         namespace: /epos2/rear_wheel
         mode: velocity
-        gear_ratio: 26.0
+        gear_ratio: 6.0
         encoder_pulses_per_revolution: 500
         velocity:
           acceleration: 10000
           deceleration: 10000
-          max_velocity: 8000
+          max_velocity: 7608
         position:
           acceleration: 10000
           deceleration: 10000
           profile_velocity: 6000
-          max_velocity: 8000
-      # アクティブフィンガー左側（USB接続、CANゲートウェイ）
+          max_velocity: 7608
+      # 左車輪（CAN接続）
+      node_3:
+        node_id: 3
+        namespace: /epos2/left_wheel
+        mode: velocity
+        gear_ratio: 6.0
+        encoder_pulses_per_revolution: 500
+        velocity:
+          acceleration: 10000
+          deceleration: 10000
+          max_velocity: 7608
+        position:
+          acceleration: 10000
+          deceleration: 10000
+          profile_velocity: 6000
+          max_velocity: 7608
+      # アクティブフィンガー右側（USB接続、CANゲートウェイ）
       node_4:
         node_id: 4
-        namespace: /epos2/left_active_finger
+        namespace: /epos2/right_active_finger
         mode: velocity
-        gear_ratio: 26.0
+        gear_ratio: 4.8
         encoder_pulses_per_revolution: 500
         velocity:
           acceleration: 10000
@@ -107,12 +111,12 @@ epos_driver_node:
           deceleration: 10000
           profile_velocity: 6000
           max_velocity: 8000
-      # アクティブフィンガー右側（ノード4を経由したCAN接続）
+      # アクティブフィンガー左側（ノード4を経由したCAN接続）
       node_5:
         node_id: 5
-        namespace: /epos2/right_active_finger
+        namespace: /epos2/left_active_finger
         mode: velocity
-        gear_ratio: 26.0
+        gear_ratio: 4.8
         encoder_pulses_per_revolution: 500
         velocity:
           acceleration: 10000

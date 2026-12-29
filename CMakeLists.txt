@@ -102,19 +102,19 @@ create_epos_library_link(libEposCmd.so libEposCmd.so.6.8.1.0)
 create_epos_library_link(libftd2xx.so libftd2xx.so.1.4.8)
 
 # ノードを構成するソースを1つの実行ファイルにまとめます。
-add_executable(epos_driver_node
+add_executable(epos2_driver_node
   src/main.cpp
   src/epos_driver_node.cpp
   src/epos_connection.cpp
   src/epos_motor.cpp
 )
 # EPOS Command Libraryの公開ヘッダーは外部パスにあるため、対象にだけ追加します。
-target_compile_features(epos_driver_node PUBLIC cxx_std_17)
-target_include_directories(epos_driver_node PRIVATE ${EPOS_COMMAND_INCLUDE_DIR})
+target_compile_features(epos2_driver_node PUBLIC cxx_std_17)
+target_include_directories(epos2_driver_node PRIVATE ${EPOS_COMMAND_INCLUDE_DIR})
 # ROS 2依存と生成msgの型サポート、EPOS・FTDI・USBライブラリをリンクします。
-ament_target_dependencies(epos_driver_node rclcpp std_msgs std_srvs)
+ament_target_dependencies(epos2_driver_node rclcpp std_msgs std_srvs)
 rosidl_get_typesupport_target(epos_typesupport ${PROJECT_NAME} "rosidl_typesupport_cpp")
-target_link_libraries(epos_driver_node
+target_link_libraries(epos2_driver_node
   ${epos_typesupport}
   ${EPOS_COMMAND_LIBRARY}
   ${EPOS_FTDI_LIBRARY}
@@ -133,7 +133,7 @@ ament_target_dependencies(active_finger_subscriber rclcpp)
 target_link_libraries(active_finger_subscriber ${epos_typesupport})
 
 # ros2 run / ros2 launch がパッケージ実行ファイルとして見つけられる場所に配置します。
-install(TARGETS epos_driver_node active_finger_publisher active_finger_subscriber
+install(TARGETS epos2_driver_node active_finger_publisher active_finger_subscriber
   DESTINATION lib/${PROJECT_NAME}
 )
 
@@ -150,7 +150,7 @@ if(BUILD_TESTING)
   add_test(
     NAME epos_driver_integration
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/test_network.py
-      $<TARGET_FILE:epos_driver_node> $<TARGET_FILE:epos2_test_fake>
+      $<TARGET_FILE:epos2_driver_node> $<TARGET_FILE:epos2_test_fake>
       ${CMAKE_CURRENT_SOURCE_DIR}/config/config.yaml ${EPOS_LIBRARY_DIRECTORY}
       ${CMAKE_CURRENT_SOURCE_DIR}/config/config_node4_node5.yaml
   )

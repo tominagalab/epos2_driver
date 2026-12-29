@@ -11,7 +11,7 @@
 #include "rclcpp/expand_topic_or_service_name.hpp"
 
 EposDriverNode::EposDriverNode()
-: Node("epos_driver_node")
+: Node("epos2_driver_node")
 {
   ConnectionConfig connection_config;
   connection_config.device = declare_parameter<std::string>("device_name", "EPOS2");

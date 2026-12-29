@@ -14,13 +14,13 @@ MaxonのEPOS Command Libraryを使い、モータの有効化・無効化、速�
 > 電源を切れる人が近くにいてください。このパッケージは非常停止装置ではなく、
 > 安全を保証するものでもありません。
 
-### ノード構成
+### 1.1 ノード構成
 
 | 項目 | 内容 |
 |---|---|
-| 実行ファイル・ROSノード名 | `epos_driver_node` |
+| 実行ファイル・ROSノード名 | `epos2_driver_node` |
 | 起動ファイル | [`launch/epos2_driver.launch.py`](./launch/epos2_driver.launch.py) |
-| 設定ファイル | [`config/config.yaml`](./config/config.yaml) |
+| 設定ファイル | 既定（5台）: [`config/config.yaml`](./config/config.yaml)、ノード4・5用: [`config/config_node4_node5.yaml`](./config/config_node4_node5.yaml) |
 | 接続 | PC — USB — EPOS2ノード4 — CAN — ノード1、2、3、5 |
 | 制御モード | モータごとに `velocity` または `position` |
 
@@ -35,16 +35,38 @@ ROS 2ノードの数は増えません。
 | [`epos_motor.cpp`](./src/epos_motor.cpp) | モータごとの状態、有効化・停止と指令 |
 
 1つのROSノードが共有USB接続とCANサブデバイスを管理し、各モータに個別の名前空間を設けます。
-設定例では全モータが `velocity` です。名前空間は設定ファイルの各 `namespace` を編集して
-変更できます。既定の名前空間と役割は次のとおりです。
+既定の設定は全5台を `velocity`（profile velocity）モードで制御します。
+名前空間は設定ファイルの各 `namespace` を編集して変更できます。既定の名前空間と役割は次のとおりです。
 
 | EPOSノードID | 役割 | 名前空間 |
 |---|---|---|
-| 1 | 左車輪 | `/epos2/left_wheel` |
-| 2 | 右車輪 | `/epos2/right_wheel` |
-| 3 | 後方車輪 | `/epos2/rear_wheel` |
-| 4 | アクティブフィンガー左側 | `/epos2/left_active_finger` |
-| 5 | アクティブフィンガー右側 | `/epos2/right_active_finger` |
+| 1 | 右車輪 | `/epos2/right_wheel` |
+| 2 | 後方車輪 | `/epos2/rear_wheel` |
+| 3 | 左車輪 | `/epos2/left_wheel` |
+| 4 | アクティブフィンガー右側 | `/epos2/right_active_finger` |
+| 5 | アクティブフィンガー左側 | `/epos2/left_active_finger` |
+
+車輪用モータ・ギアヘッドの組み合わせは次のとおりです。
+
+| 項目 | 仕様 |
+|---|---|
+| 製品番号 | 402385 |
+| ギアヘッド | プラネタリギアヘッド GP 42 C、製品番号 260551、ギア比 6:1 |
+| モータ | RE 40、150 W |
+| センサ | エンコーダ HEDL 5540、500カウント、3チャンネル |
+
+アクティブフィンガー用の組み合わせは次のとおりです。
+
+| 項目 | 仕様 |
+|---|---|
+| 製品番号 | 462145 |
+| ギアヘッド | プラネタリギアヘッド GP 32、製品番号 166931、ギア比 4.8:1 |
+| モータ | EC-i 40、50 W、ホールセンサ内蔵 |
+
+内蔵ホールセンサの情報だけではエンコーダ分解能の設定値を確定できません。
+出力軸角度を使用する前に、EPOS2の位置カウントと設定値の対応を実機の資料で確認してください。
+
+### 1.2 トピック
 
 以下の `<ns>` は各モータの名前空間です。
 
@@ -53,14 +75,26 @@ ROS 2ノードの数は増えません。
 | Subscribe | `<ns>/cmd_vel_rpm` | `std_msgs/msg/Int32` | 速度指令 [rpm]。`velocity` モードのみ |
 | Subscribe | `<ns>/cmd_position_counts` | `std_msgs/msg/Int32` | 絶対位置指令 [エンコーダカウント]。`position` モードのみ |
 | Publish | `<ns>/feedback` | `epos2_driver/msg/MotorFeedback` | 電流・速度・位置の実測値 |
-| Service | `<ns>/enable` | `std_srvs/srv/SetBool` | `true` で有効化、`false` で停止・無効化 |
 
-購読とフィードバック配信のQoSはReliable、Volatile、深さ10です。`enable` は成功時に `success: true`、
-失敗時に `success: false` とエラー内容を返します。起動時に各モータを無効化し、
-有効なモータのみに指令を受け付けます。終了時は有効なモータの停止・無効化を試みます。
+購読とフィードバック配信のQoSはReliable、Volatile、深さ10です。
 モータの有効状態や指令結果は配信しません。指令処理のエラーはログに出ます。
 
-#### フィードバックメッセージ
+位置指令はEPOS2の現在の基準座標に対する絶対位置で、新しい指令を直ちに適用します。
+この基準は永続的な絶対座標とは限りません。電源投入時に希望する位置がゼロになること、
+エンコーダの分解能・方向・基準の再現性を実機設定で確認してください。原点復帰や、
+位置指令を角度からカウントに変換する機能はありません。
+
+### 1.3 サービス
+
+| 名前 | 型 | 用途 |
+|---|---|---|
+| `<ns>/enable` | `std_srvs/srv/SetBool` | `true` で有効化、`false` で停止・無効化 |
+
+`enable` は成功時に `success: true`、失敗時に `success: false` とエラー内容を返します。
+起動時に各モータを無効化し、有効なモータのみに指令を受け付けます。
+終了時は有効なモータの停止・無効化を試みます。
+
+### 1.4 フィードバックメッセージ
 
 [`msg/MotorFeedback.msg`](./msg/MotorFeedback.msg) の各フィールドは次のとおりです。
 
@@ -100,10 +134,64 @@ output_shaft_position_rad = position_counts × 2π / (4 × encoder_pulses_per_re
 通信時間やタイムアウト中は他のモータの指令・サービスも遅れることがあります。
 指定周波数は保証値ではなく、実機で負荷と指令遅延を確認してください。
 
-位置指令はEPOS2の現在の基準座標に対する絶対位置で、新しい指令を直ちに適用します。
-この基準は永続的な絶対座標とは限りません。電源投入時に希望する位置がゼロになること、
-エンコーダの分解能・方向・基準の再現性を実機設定で確認してください。原点復帰や、
-位置指令を角度からカウントに変換する機能はありません。
+### 1.5 安全上の制限
+
+**安全上の制限：** 指令の受信タイムアウト、位置のソフトリミット、非常停止機能はありません。
+通信途絶やプロセス異常終了時の停止も保証しません。上位システムおよび独立した安全回路で
+対策してください。速度上限も安全機能の代わりにはなりません。
+
+## 2. How to use
+
+### 2.1 起動方法
+
+事前に3章「Requirements（必要なもの）」の手順でインストール・ビルドしてください。
+使用する設定ファイルの `motor_names`、接続設定、各モータの
+名前空間・モード・プロファイルを実機に合わせて設定し、ビルドし直してください。
+従来の単体USB用トピック `/enable` と `/cmd_vel_rpm` は使用せず、
+設定した各モータの名前空間を付けて操作します。
+統合後のノードは、単体USBの場合も設定された速度上限をEPOS2に設定し、
+上限を超える速度指令を拒否します。以前の設定ファイルを使用する場合は、
+ROSパラメータの先頭キーも `epos2_driver_node` に変更し、各ノードIDと名前空間の
+対応を上記の表に合わせてください。名前空間は同じでも制御対象の実機が変わるため、
+上位システムの設定も確認してください。
+既存のインストール先には古い実行ファイルや起動ファイルが残る場合がありますが、
+この起動ファイルからは新しい `epos2_driver_node` のみが起動します。
+
+実行時にもライブラリを見つけられるよう、`LD_LIBRARY_PATH` に追加して起動します。
+次はIntel/AMD 64-bit PC（`x86_64`）の例です。ARM 64-bit PC（`aarch64`）では
+`intel/x86_64` を `arm/v8` に置き換えてください。
+
+```bash
+source /opt/ros/humble/setup.bash
+source ~/ros2_ws/install/setup.bash
+
+export EPOS_LIB_DIR="$HOME/opt/epos-command-library/EPOS_Linux_Library/lib/intel/x86_64"
+export LD_LIBRARY_PATH="$EPOS_LIB_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+
+ros2 launch epos2_driver epos2_driver.launch.py
+```
+
+起動時、ノードはEPOS2に接続しますが、モータは無効のままです。
+既定では本番の5台構成を想定した [`config/config.yaml`](./config/config.yaml) を読み込みます。
+ノード4がUSBゲートウェイで、他の4台はCAN経由です。
+エンコーダ分解能など未確認の値は仮値のため、全設定を実機で確認してから使用してください。
+
+### 2.2 設定ファイル
+
+設定を切り替えるには、[`launch/epos2_driver.launch.py`](./launch/epos2_driver.launch.py)
+の `DEFAULT_CONFIG_FILE` を編集し、ビルドし直してください。例えばノード4・5用にする場合は
+次のように変更します。
+
+```python
+DEFAULT_CONFIG_FILE = 'config_node4_node5.yaml'
+```
+
+切り替え後も同じ `ros2 launch epos2_driver epos2_driver.launch.py` で起動できます。
+一時的に別の設定ファイルを使用する場合は、従来どおり絶対パスを指定することもできます。
+
+```bash
+ros2 launch epos2_driver epos2_driver.launch.py config:=/absolute/path/to/config.yaml
+```
 
 #### 設定項目
 
@@ -118,7 +206,7 @@ output_shaft_position_rad = position_counts × 2π / (4 × encoder_pulses_per_re
 | `motors.<名前>.node_id` | EPOS2のノードID（1〜127、重複不可） |
 | `motors.<名前>.namespace` | モータの絶対名前空間（`/` で開始、重複不可） |
 | `motors.<名前>.mode` | `velocity` または `position` |
-| `motors.<名前>.gear_ratio` | モータ軸回転数 ÷ 出力軸回転数（正の有限な浮動小数点数、26:1なら `26.0`） |
+| `motors.<名前>.gear_ratio` | モータ軸回転数 ÷ 出力軸回転数（正の有限な浮動小数点数、4.8:1なら `4.8`） |
 | `motors.<名前>.encoder_pulses_per_revolution` | モータ軸1回転のエンコーダパルス数（4逓倍前の整数、1〜4294967295、設定例 `500` は仮値） |
 | `motors.<名前>.velocity.acceleration`, `deceleration` | 速度制御時の加速度・減速度 |
 | `motors.<名前>.velocity.max_velocity` | 速度制御時の速度上限 |
@@ -126,8 +214,20 @@ output_shaft_position_rad = position_counts × 2π / (4 × encoder_pulses_per_re
 | `motors.<名前>.position.profile_velocity` | 位置制御時のプロファイル速度 |
 | `motors.<名前>.position.max_velocity` | 位置制御時の速度上限 |
 
-設定例の加減速度は `10000`、速度上限は `8000`、位置プロファイル速度は `6000` です。
-ギア比は各モータ `26.0` です。ギア比の変更はフィードバックの換算にのみ影響し、
+既定の5台用設定のギア比は車輪が `6.0`、アクティブフィンガーが `4.8` です。
+速度制御の加減速度は `10000 rpm/s`、モータ軸の速度上限は車輪が `7608 rpm`、
+アクティブフィンガーが `8000 rpm`、CAN速度は `1000000 bit/s` です。
+車輪の上限は回転数定数 `317 rpm/V` とモータ端子電圧を `24 V` と仮定して、
+`317 × 24 = 7608 rpm` と算出しています。これは無負荷速度の推定値であり、
+許容最大回転速度や安全な運転速度を保証するものではありません。モータ・ギアヘッドの
+許容値、電圧変動、負荷を確認し、必要に応じて上限を下げてください。
+アクティブフィンガーでは、回転数定数 `1070 rpm/V` とモータ端子電圧 `24 V` を仮定すると
+無負荷速度の推定値は `25680 rpm` です。ただし、ギアヘッド 166931 の
+[最大連続入力回転数は8000 rpm](https://www.maxongroup.com/medias/sys_master/root/8846280261662/20-FR-V2-387-388-389.pdf)
+のため、速度上限は `8000 rpm` のままとしています。これは安全を保証する値ではありません。
+実際のモータ端子電圧やモータ・ギアヘッド・機構の許容値を確認してください。
+位置プロファイル速度 `6000` は
+位置制御を選択しない場合も必要な仮設定です。ギア比の変更はフィードバックの換算にのみ影響し、
 速度・位置指令や各プロファイルの単位・値は引き続きモータ軸側のままです。
 エンコーダ分解能も角度フィードバックの換算にのみ影響し、位置指令の単位は変わりません。
 独自の既存設定ファイルにも、制御対象の各モータについてこの項目を追加してください。
@@ -163,23 +263,128 @@ CAN側の1台が応答しない場合、そのモータのエラーをログと�
 再試行します。ただしUSBゲートウェイやCANバス自体の障害は複数台に影響します。
 共有通信は順次処理され、通信タイムアウト中は他のモータの応答も遅れることがあります。
 
-**安全上の制限：** 指令の受信タイムアウト、位置のソフトリミット、非常停止機能はありません。
-通信途絶やプロセス異常終了時の停止も保証しません。上位システムおよび独立した安全回路で
-対策してください。速度上限も安全機能の代わりにはなりません。
+### 2.3 モータを有効にする
 
-## 2. 必要なもの
+以前の `/epos2/node_1` などの名前空間は使われなくなるため、上位システムの
+トピック・サービス名も変更してください。以下の速度制御の操作例は、既定で起動する
+ノード4（アクティブフィンガー右側）を対象にしています。
+
+別の端末でROS 2とワークスペースの環境を読み込み、サービスを呼び出します。
+モータが動作可能になるため、機構の周囲に人や障害物がないことを確認してください。
+
+```bash
+source /opt/ros/humble/setup.bash
+source ~/ros2_ws/install/setup.bash
+
+ros2 service call /epos2/right_active_finger/enable std_srvs/srv/SetBool "{data: true}"
+```
+
+### 2.4 速度を指令する
+
+例としてノード4の `/epos2/right_active_finger/cmd_vel_rpm` に目標速度 [rpm] を送ります。
+事前にサービス応答の `success: true` を確認してください。モータの安全な速度範囲を確認し、
+小さな値から試してください。
+
+```bash
+ros2 topic pub --once /epos2/right_active_finger/cmd_vel_rpm std_msgs/msg/Int32 "{data: 100}"
+```
+
+継続して指令する場合は、`--once` の代わりに `-r 10`（10 Hz）などを指定します。
+停止するには `{data: 0}` を送るか、モータを無効化します。
+
+### 2.5 モータを停止・無効化する
+
+```bash
+ros2 service call /epos2/right_active_finger/enable std_srvs/srv/SetBool "{data: false}"
+```
+
+### 2.6 位置を指令する
+
+例えば5台用設定でノード3の `mode` を `position` に変更した場合は、同じサービスで有効化し、
+位置をエンコーダカウント単位で指定します。実際の可動範囲と基準を確認してから送信してください。
+
+```bash
+ros2 service call /epos2/left_wheel/enable std_srvs/srv/SetBool "{data: true}"
+ros2 topic pub --once /epos2/left_wheel/cmd_position_counts std_msgs/msg/Int32 "{data: 100}"
+ros2 service call /epos2/left_wheel/enable std_srvs/srv/SetBool "{data: false}"
+```
+
+### 2.7 フィードバックを確認する
+
+別端末でROS 2とワークスペースの環境を読み込んでから、例えば左側アクティブフィンガーの
+フィードバックを確認します。モータが無効でも、通信可能であれば発行されます。
+
+```bash
+source /opt/ros/humble/setup.bash
+source ~/ros2_ws/install/setup.bash
+ros2 topic echo /epos2/left_active_finger/feedback
+```
+
+型と発行周期は次のコマンドで確認できます。周期は通信状況によって変動します。
+
+```bash
+ros2 interface show epos2_driver/msg/MotorFeedback
+ros2 topic hz /epos2/left_active_finger/feedback
+```
+
+### 2.8 アクティブフィンガー2台のサンプル制御ノード
+
+[`src/active_finger_publisher.cpp`](./src/active_finger_publisher.cpp) は、左右のアクティブフィンガーに
+`50 rpm` を10 Hzで配信する最小構成のサンプルです。速度はソースコード内に固定しています。
+既定の5台用設定やノード4・5用設定のように、両モータが `velocity` モードで、名前空間が
+`/epos2/left_active_finger` と `/epos2/right_active_finger` の場合に使用できます。
+
+まず別端末でドライバを起動し、左右のモータを有効化します。
+
+```bash
+ros2 service call /epos2/left_active_finger/enable std_srvs/srv/SetBool "{data: true}"
+ros2 service call /epos2/right_active_finger/enable std_srvs/srv/SetBool "{data: true}"
+```
+
+続いて、サンプルノードを実行します。
+
+```bash
+ros2 run epos2_driver active_finger_publisher
+```
+
+速度を変更する場合は、ソース内の左右それぞれの `left_message.data` / `right_message.data` を編集し、
+パッケージを再ビルドしてください。`50` は例示値です。実機に合う速度・符号・許容範囲を確認し、
+低速から安全に試してください。
+
+停止する場合は、サンプルノードを終了してから左右のモータを無効化します。
+
+```bash
+# サンプルノードを実行している端末で Ctrl-C
+ros2 service call /epos2/left_active_finger/enable std_srvs/srv/SetBool "{data: false}"
+ros2 service call /epos2/right_active_finger/enable std_srvs/srv/SetBool "{data: false}"
+```
+
+このノードはモータを有効化せず、サンプルノードの終了や通信途絶による停止も保証しません。
+停止時は上記のとおりモータを無効化してください。非常停止装置や安全機能の代用にはなりません。
+
+### 2.9 アクティブフィンガー2台の状態表示サンプル
+
+[`src/active_finger_subscriber.cpp`](./src/active_finger_subscriber.cpp) は、左右のフィードバックを購読し、
+受信した時点で各モータの電流・速度・位置・出力軸速度・出力軸角度をコンソールに表示します。
+ドライバノードを起動した状態で、次のコマンドを実行してください。
+
+```bash
+ros2 run epos2_driver active_finger_subscriber
+```
+
+このノードはモータ指令を送らず、状態を表示するだけです。出力される速度の単位はEPOS2の設定に依存します。
+
+## 3. Requirements（必要なもの）
 
 - Ubuntu 22.04（Jammy）
 - ROS 2 Humble（インストール済みであること）
 - ビルドツール：`colcon`、`libusb-1.0-0-dev`、`unzip`、`wget`
 - Maxon EPOS2と、PCに接続するためのUSBケーブル
-- MaxonのEPOS Command Library（Linux版。入手方法は次章）
+- MaxonのEPOS Command Library（Linux版。入手方法は3.2節）
 - EPOS2に接続するモータ、電源、エンコーダなどの機器
 
 EPOS2本体の設定（ノードIDや通信設定など）が必要です。モータとEPOS2の配線、電源、
 モータの種類に応じた設定は、本体のマニュアルに従ってください。
-
-## 3. インストール・ビルド方法
 
 ### 3.1 ビルドツールの準備
 
@@ -249,166 +454,7 @@ source ~/ros2_ws/install/setup.bash
 
 異なる場所にワークスペースを作成した場合は、`~/ros2_ws` を読み替えてください。
 
-## 4. How to use
-
-### 4.1 ノードの起動
-
-使用する設定ファイルの `motor_names`、接続設定、各モータの
-名前空間・モード・プロファイルを実機に合わせて設定し、ビルドし直してください。
-従来の単体USB用トピック `/enable` と `/cmd_vel_rpm` は使用せず、
-設定した各モータの名前空間を付けて操作します。
-統合後のノードは、単体USBの場合も設定された速度上限をEPOS2に設定し、
-上限を超える速度指令を拒否します。以前の設定ファイルを使用する場合は、
-ROSパラメータの先頭キーも `epos_driver_node` に変更してください。
-既存のインストール先には古い実行ファイルや起動ファイルが残る場合がありますが、
-この起動ファイルからは新しい `epos_driver_node` のみが起動します。
-
-実行時にもライブラリを見つけられるよう、`LD_LIBRARY_PATH` に追加して起動します。
-次はIntel/AMD 64-bit PC（`x86_64`）の例です。ARM 64-bit PC（`aarch64`）では
-`intel/x86_64` を `arm/v8` に置き換えてください。
-
-```bash
-source /opt/ros/humble/setup.bash
-source ~/ros2_ws/install/setup.bash
-
-export EPOS_LIB_DIR="$HOME/opt/epos-command-library/EPOS_Linux_Library/lib/intel/x86_64"
-export LD_LIBRARY_PATH="$EPOS_LIB_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-
-ros2 launch epos2_driver epos2_driver.launch.py
-```
-
-起動時、ノードはEPOS2に接続しますが、モータは無効のままです。
-現在はノード4（USB）とノード5（CAN）用の
-[`config/config_node4_node5.yaml`](./config/config_node4_node5.yaml) を読み込みます。
-このファイルは5台用設定と同じ速度上限・加減速度を使用します。
-
-設定を切り替えるには、[`launch/epos2_driver.launch.py`](./launch/epos2_driver.launch.py)
-の `DEFAULT_CONFIG_FILE` を編集し、ビルドし直してください。例えば5台用にする場合は
-次のように変更します。
-
-```python
-DEFAULT_CONFIG_FILE = 'config.yaml'
-```
-
-切り替え後も同じ `ros2 launch epos2_driver epos2_driver.launch.py` で起動できます。
-一時的に別の設定ファイルを使用する場合は、従来どおり絶対パスを指定することもできます。
-
-```bash
-ros2 launch epos2_driver epos2_driver.launch.py config:=/absolute/path/to/config.yaml
-```
-
-以前の `/epos2/node_1` などの名前空間は使われなくなるため、上位システムの
-トピック・サービス名も変更してください。以下の速度制御の操作例は、既定で起動する
-ノード4（アクティブフィンガー左側）を対象にしています。
-
-### 4.2 モータを有効にする
-
-別の端末でROS 2とワークスペースの環境を読み込み、サービスを呼び出します。
-モータが動作可能になるため、機構の周囲に人や障害物がないことを確認してください。
-
-```bash
-source /opt/ros/humble/setup.bash
-source ~/ros2_ws/install/setup.bash
-
-ros2 service call /epos2/left_active_finger/enable std_srvs/srv/SetBool "{data: true}"
-```
-
-### 4.3 速度を指令する
-
-例としてノード4の `/epos2/left_active_finger/cmd_vel_rpm` に目標速度 [rpm] を送ります。
-事前にサービス応答の `success: true` を確認してください。モータの安全な速度範囲を確認し、
-小さな値から試してください。
-
-```bash
-ros2 topic pub --once /epos2/left_active_finger/cmd_vel_rpm std_msgs/msg/Int32 "{data: 100}"
-```
-
-継続して指令する場合は、`--once` の代わりに `-r 10`（10 Hz）などを指定します。
-停止するには `{data: 0}` を送るか、モータを無効化します。
-
-### 4.4 モータを停止・無効化する
-
-```bash
-ros2 service call /epos2/left_active_finger/enable std_srvs/srv/SetBool "{data: false}"
-```
-
-### 4.5 位置を指令する
-
-例えば5台用設定でノード3の `mode` を `position` に変更した場合は、同じサービスで有効化し、
-位置をエンコーダカウント単位で指定します。実際の可動範囲と基準を確認してから送信してください。
-
-```bash
-ros2 service call /epos2/rear_wheel/enable std_srvs/srv/SetBool "{data: true}"
-ros2 topic pub --once /epos2/rear_wheel/cmd_position_counts std_msgs/msg/Int32 "{data: 100}"
-ros2 service call /epos2/rear_wheel/enable std_srvs/srv/SetBool "{data: false}"
-```
-
-### 4.6 フィードバックを確認する
-
-別端末でROS 2とワークスペースの環境を読み込んでから、例えば左側アクティブフィンガーの
-フィードバックを確認します。モータが無効でも、通信可能であれば発行されます。
-
-```bash
-source /opt/ros/humble/setup.bash
-source ~/ros2_ws/install/setup.bash
-ros2 topic echo /epos2/left_active_finger/feedback
-```
-
-型と発行周期は次のコマンドで確認できます。周期は通信状況によって変動します。
-
-```bash
-ros2 interface show epos2_driver/msg/MotorFeedback
-ros2 topic hz /epos2/left_active_finger/feedback
-```
-
-### 4.7 アクティブフィンガー2台のサンプル制御ノード
-
-[`src/active_finger_publisher.cpp`](./src/active_finger_publisher.cpp) は、左右のアクティブフィンガーに
-`50 rpm` を10 Hzで配信する最小構成のサンプルです。速度はソースコード内に固定しています。
-既定のノード4・5用設定のように、両モータが `velocity` モードで、名前空間が
-`/epos2/left_active_finger` と `/epos2/right_active_finger` の場合に使用できます。
-
-まず別端末でドライバを起動し、左右のモータを有効化します。
-
-```bash
-ros2 service call /epos2/left_active_finger/enable std_srvs/srv/SetBool "{data: true}"
-ros2 service call /epos2/right_active_finger/enable std_srvs/srv/SetBool "{data: true}"
-```
-
-続いて、サンプルノードを実行します。
-
-```bash
-ros2 run epos2_driver active_finger_publisher
-```
-
-速度を変更する場合は、ソース内の左右それぞれの `left_message.data` / `right_message.data` を編集し、
-パッケージを再ビルドしてください。`50` は例示値です。実機に合う速度・符号・許容範囲を確認し、
-低速から安全に試してください。
-
-停止する場合は、サンプルノードを終了してから左右のモータを無効化します。
-
-```bash
-# サンプルノードを実行している端末で Ctrl-C
-ros2 service call /epos2/left_active_finger/enable std_srvs/srv/SetBool "{data: false}"
-ros2 service call /epos2/right_active_finger/enable std_srvs/srv/SetBool "{data: false}"
-```
-
-このノードはモータを有効化せず、サンプルノードの終了や通信途絶による停止も保証しません。
-停止時は上記のとおりモータを無効化してください。非常停止装置や安全機能の代用にはなりません。
-
-### 4.8 アクティブフィンガー2台の状態表示サンプル
-
-[`src/active_finger_subscriber.cpp`](./src/active_finger_subscriber.cpp) は、左右のフィードバックを購読し、
-受信した時点で各モータの電流・速度・位置・出力軸速度・出力軸角度をコンソールに表示します。
-ドライバノードを起動した状態で、次のコマンドを実行してください。
-
-```bash
-ros2 run epos2_driver active_finger_subscriber
-```
-
-このノードはモータ指令を送らず、状態を表示するだけです。出力される速度の単位はEPOS2の設定に依存します。
-
-## 5. トラブルシューティング
+## 4. トラブルシューティング
 
 - **`Maxon EPOS Command Library was not found`**  
   `EPOS_COMMAND_INCLUDE_DIR` と `EPOS_COMMAND_LIBRARY` が実際の `Definitions.h` と
